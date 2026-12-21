@@ -1,109 +1,94 @@
 # 📝 Automated Answer Checker
 
-[![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=Streamlit&logoColor=white)](https://automated-answer-checker-kmgm2v4k3oktn9yfsfccjy.streamlit.app/)
-[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![CI](https://github.com/DumboDhruvi/Automated-Answer-Checker/actions/workflows/ci.yml/badge.svg)](https://github.com/DumboDhruvi/Automated-Answer-Checker/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB.svg)](https://www.python.org/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.35%2B-FF4B4B.svg)](https://streamlit.io/)
+[![Release](https://img.shields.io/github/v/release/DumboDhruvi/Automated-Answer-Checker)](https://github.com/DumboDhruvi/Automated-Answer-Checker/releases)
 
-A modern web application for automated answer sheet evaluation using AI/ML techniques. Designed for educators to streamline exam grading workflows.
+An interactive **Streamlit** web application and Python evaluation toolkit for automated exam answer checking. Supports **offline lexical grading out of the box**, optional **SentenceTransformer** semantic similarity, and **OCR.Space** scanned PDF extraction.
 
-<!-- ![Demo](https://via.placeholder.com/800x400.png?text=Automated+Answer+Checker+Interface) 
-*(Add actual screenshots/video demo here)* -->
+---
 
-## ✨ Features
+## Features
 
-- **JSON Answer Key Upload** - Structured answer key format for easy setup
-- **PDF Answer Sheet Processing** - Bulk upload student answer sheets
-- **Dynamic Grading Interface** - Real-time progress tracking
-- **AI-Powered Evaluation** - Semantic similarity scoring
-- **Interactive Reports** - 
-  - Summary tables with percentages
-  - Detailed question-wise breakdowns
-  - Visual performance charts
-- **Student Management** - 
-  - Roll number tracking
-  - Multi-student support
-  - Expandable result sections
+- **Offline Demo & Text Grading:** Grade plain-text student submissions against JSON answer keys with zero external API keys or GPU models required.
+- **Optional Semantic Embeddings:** Seamlessly uses `SentenceTransformer("all-MiniLM-L6-v2")` when installed and falls back gracefully to pure-stdlib cosine similarity when offline.
+- **Batch PDF Grading (OCR):** Extract answers from scanned PDFs via OCR.Space using your `OCR_SPACE_API_KEY` env var or password-masked sidebar input.
+- **Accurate Scoring & Reports:** Computes exact `Max Marks` from the answer key JSON, displays per-question similarity scores and bar charts, and exports CSV reports.
+- **Sample Data Included:** Sample answer key and PDF test sheet available in `Test/`.
 
-## 🚀 Getting Started
+---
 
-### Prerequisites
-- Python 3.11+
-- Tesseract OCR ([Installation Guide](https://github.com/tesseract-ocr/tesseract))
+## Project Structure
 
-### Installation
-1. Clone repository:
-```bash
-git clone https://github.com/Akshint0407/automated-answer-checker.git
-cd automated-answer-checker
+```text
+app.py                          # Streamlit dashboard (Offline Demo + PDF OCR tabs)
+main.py                         # Grading orchestration helpers & sample data
+AnswerToMarks.py                # Grader (SentenceTransformer + offline lexical fallback)
+ocr.py                          # OCR.Space PDF text extraction (UI-decoupled)
+pdf_to_answer_dict.py           # Regex parser for raw OCR / pasted answer text
+Test/                           # Sample JSON answer key & PDF test sheet
+tests/
+  test_core.py                  # Offline unit tests for parser, grader, and OCR guards
+  test_app.py                   # Streamlit AppTest smoke test
+.github/workflows/ci.yml        # GitHub Actions CI (ruff + pytest)
 ```
-Install dependencies:
+
+---
+
+## Quickstart
+
 ```bash
+git clone https://github.com/DumboDhruvi/Automated-Answer-Checker.git
+cd Automated-Answer-Checker
+
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+
+streamlit run app.py
 ```
 
+---
 
-### Follow these steps in the app:
+## Configuration
 
-- 📤 Upload JSON answer key
-  
-- 👥 Add student details
+Copy `.env.example` to `.env` if you want to use scanned PDF OCR:
 
-- 📄 Upload student PDF answer sheets
+| Variable | Required | Description |
+| --- | --- | --- |
+| `OCR_SPACE_API_KEY` | PDF OCR tab only | OCR.Space API key (never hardcoded; also editable in sidebar) |
 
-- 🎯 View automated grading results
+---
 
-- 📊 Analyze performance reports
+## Answer Key Format
 
+```json
+{
+  "answer1": {
+    "answer": "Machine Learning is a field of Artificial Intelligence that enables computers to learn patterns from data.",
+    "Max Marks": 10
+  },
+  "answer2": {
+    "answer": "Overfitting occurs when a model learns noise instead of the underlying pattern.",
+    "Max Marks": 10
+  }
+}
+```
 
+---
 
-### 📷Screenshots of working
-![Screenshot 1](https://github.com/user-attachments/assets/ac580e59-53bd-49df-ae6e-f92decb991cf)
-### Screenshot 1:
-- **Title:** "Automated Answer Checker"  
-- **Purpose:** Allows teachers to upload an answer key and student answer sheets for automated grading.  
-- **Functionality:**  
-  - Upload an answer key in **JSON format**.  
-  - Drag-and-drop or browse files (limit **200MB per file**).  
-  - Option to expand a **quick start guide** and access the **complete user manual**.  
+## Quality Checks
 
-![Screenshot 2](https://github.com/user-attachments/assets/ce97c577-76d7-4b9f-90d2-0d5c0f975d07)
-### Screenshot 2:
-- **Title:** "Student Answer Submission"  
-- **Purpose:** Allows students to submit their answer sheets for grading.  
-- **Functionality:**  
-  - Input **Full Name** and **Roll Number**.  
-  - Upload an **answer sheet (PDF format, max 200MB)**.  
-  - Displays uploaded file **"test_ans_sheet.pdf" (97.4KB)**.  
-  - **"Grade All Answers"** button to start the grading process.
+```bash
+pip install pytest ruff
+ruff check .
+pytest --tb=short
+```
 
-![Screenshot 3](https://github.com/user-attachments/assets/3172c601-f16f-4b4c-9339-1e20238c2322)
-### Screenshot 3:
-- **Title:** "Grading Results"  
-- **Purpose:** Displays student grading results.  
-- **Functionality:**  
-  - **Overall Results**:  
-    - Roll No: 1, Name: **Akshint**, **Score: 55.00%**  
-  - **Detailed Results**:  
-    - Breakdown of answers and scores (answer1: **4**, answer2: **7**, total: **11**).  
-  - **Options:**  
-    - Download detailed results.  
-    - Start a new grading session.
+---
 
+## License
 
-
-### 🤝 Contributing
-- Fork the Project
-
-- Create your Feature Branch
-
-- Create a pull request.
-  
-### 📂 Test Files
-Sample test images and files are available in the Test folder of this repository for reference.
-
-### 📜 License
-- Distributed under MIT License. See [LICENSE](LICENSE) for details.
-
-###❤️ Acknowledgments
-- 00-Shreyas-00
-- DumboDhruvi
-- NeelSingh16
+Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE) for details.
