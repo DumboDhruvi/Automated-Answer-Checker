@@ -1,294 +1,157 @@
-import streamlit as st
-from main import *
-from pdf_to_answer_dict import *
+"""Interactive Streamlit dashboard for Automated Answer Checker."""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
 import pandas as pd
-import warnings
+import streamlit as st
 
-# Custom CSS for styling
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap');
+from AnswerToMarks import calculate_max_marks
+from main import SAMPLE_ANSWER_KEY, SAMPLE_STUDENT_TEXT, grade_text_answers, main_st
 
-* {
-    font-family: 'Poppins', sans-serif;
-}
 
-.stApp {
-    background-color: #f5f5f5;
-}
+def _render_report(
+    details: dict[str, dict[str, Any]],
+    mode: str,
+    student_name: str,
+    roll_no: str,
+) -> None:
+    total_score = sum(int(item["score"]) for item in details.values())
+    max_marks = sum(int(item["max_marks"]) for item in details.values())
+    pct = (total_score / max_marks * 100.0) if max_marks else 0.0
 
-h1, h2, h3 {
-    text-align: center !important;
-    color: #6a0dad !important;
-}
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Student", f"{student_name} ({roll_no})")
+    m2.metric("Total Score", f"{total_score} / {max_marks}")
+    m3.metric("Percentage", f"{pct:.1f}%")
+    m4.metric("Grading Engine", mode)
 
-.stButton>button {
-    background-color: #6a0dad;
-    color: white;
-    border-radius: 8px;
-    padding: 8px 16px;
-    border: none;
-}
-
-.stButton>button:hover {
-    background-color: #5a0c9d;
-    color: white;
-}
-
-.stExpander {
-    border-radius: 10px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    margin-bottom: 1rem;
-}
-
-.stDataFrame {
-    border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-}
-
-.css-1aumxhk {
-    background-color: #6a0dad;
-    color: white;
-}
-
-.instruction-box {
-    border-left: 4px solid #6a0dad;
-    padding: 1rem;
-    margin-bottom: 1.5rem;
-    border-radius: 0 8px 8px 0;
-}
-</style>
-""", unsafe_allow_html=True)
-
-# Background Image
-background_image_url = "https://png.pngtree.com/thumb_back/fh260/background/20240104/pngtree-mystic-blackberry-a-textured-design-on-an-abstract-dark-purple-background-image_13879614.png"
-page_bg_img = f"""
-<style>
-[data-testid="stAppViewContainer"] {{
-background-image: url({background_image_url});
-background-size: cover;
-background-position: center;
-background-repeat: no-repeat;
-background-attachment: fixed;
-}}
-
-[data-testid="stAppViewContainer"]::before {{
-content: "";
-position: absolute;
-top: 0;
-left: 0;
-width: 100%;
-height: 100%;
-background-color: rgba(0, 0, 0, 0.7);
-}}
-</style>
-"""
-st.markdown(page_bg_img, unsafe_allow_html=True)
-
-# Instruction Sections
-def quick_guide():
-    with st.expander("📘 QUICK START GUIDE - Click to Expand", expanded=False):
-        st.markdown("""
-        <div class="instruction-box">
-        <h4>🚀 Get Started in 3 Steps</h4>
-        
-        1. <strong>Prepare Answer Key</strong>  
-           - Create JSON file with model answers  
-           ```json
-           {"Q1": {"Answer": "Sample answer", "Max Marks": 5}}
-           ```
-        
-        2. <strong>Format Answer Sheets</strong>  
-           - Each PDF must contain:  
-           ```plaintext
-           Question 1:  
-           Answer: Student's response...
-           ```
-        
-        3. <strong>Upload & Grade</strong>  
-           - Add student details  
-           - Upload their answer PDFs  
-           - Click "Grade All Answers"
-        </div>
-        """, unsafe_allow_html=True)
-quick_guide()
-
-def full_instructions():
-    st.markdown("""<a name="full-guide"></a>""", unsafe_allow_html=True)
-    with st.expander("📚 COMPLETE USER MANUAL", expanded=False):
-        st.markdown("""
-        ## 📝 Answer Key Preparation
-        **File Format:** JSON  
-        **Required Structure:**
-        ```json
+    rows = [
         {
-          "Q1": {
-            "Answer": "The capital of France is Paris",
-            "Max Marks": 5
-          },
-          "Q2": {
-            "Answer": "2πr",
-            "Max Marks": 3
-          }
+            "Question": key,
+            "Score": item["score"],
+            "Max Marks": item["max_marks"],
+            "Similarity": item["similarity"],
+            "Student Answer": item["student_answer"],
         }
-        ```
-        
-        ## 🖨️ Answer Sheet Requirements
-        - **Scanning:** 300dpi or higher resolution
-        - **Formatting:**
-        ```plaintext
-        Question 3:
-        Answer: The mitochondria is the powerhouse...
-        ```
-        - **File Type:** PDF (one file per student)
-        
-        ## 🧑‍🎓 Student Data Entry
-        1. Enter total number of students
-        2. For each student:
-           - Full name
-           - Roll number
-           - Upload formatted answer PDF
-        
-        ## 🔍 Understanding Results
-        - **Score Calculation:** AI compares answers using semantic similarity
-        - **Color Coding:**
-          - >80% match: Green highlight
-          - 40-80% match: Yellow highlight
-          - <40% match: Red highlight
-        - **Export Options:** CSV download available
-        """)
+        for key, item in details.items()
+    ]
+    df = pd.DataFrame(rows)
+    st.dataframe(df, use_container_width=True, hide_index=True)
 
-# Main App Title and Description
-st.title("📝 Automated Answer Checker")
-st.markdown("""
-<div style="text-align: center; margin-bottom: 2rem;">
-This app allows teachers to upload an answer key and student answer sheets for automated grading of multiple students.
-</div>
-""", unsafe_allow_html=True)
+    if not df.empty:
+        st.bar_chart(df.set_index("Question")[["Score", "Max Marks"]])
 
-# Upload Answer Key
-st.header("📝 Upload Answer Key")
-answer_key_file = st.file_uploader("Upload Answer Key (JSON format)", type="json", key="answer_key")
+    st.download_button(
+        "Download Grading Report (CSV)",
+        data=df.to_csv(index=False).encode("utf-8"),
+        file_name=f"grading_report_{roll_no}.csv",
+        mime="text/csv",
+    )
 
-if answer_key_file:
-    st.success("Answer key uploaded successfully!")
 
-    # Student Management
-    st.header("👥 Student Details")
-    num_students = st.number_input("Number of Students", min_value=1, max_value=50, value=1, key="num_students")
-    if st.button("Continue"):
-        st.session_state.students = [{} for _ in range(num_students)]
-        st.session_state.stage = "student_details"
+def main() -> None:
+    st.set_page_config(
+        page_title="Automated Answer Checker",
+        page_icon="📝",
+        layout="wide",
+    )
+    st.title("📝 Automated Answer Checker")
+    st.caption(
+        "AI-assisted exam answer evaluation with offline lexical grading fallback and "
+        "optional OCR.Space + SentenceTransformer scoring."
+    )
 
-# Student Answer Submission
-if st.session_state.get("stage") == "student_details":
-    st.header("📤 Student Answer Submission")
-    for i in range(len(st.session_state.students)):
-        with st.expander(f"Student {i + 1}", expanded=False):
-            name = st.text_input("Full Name", key=f"name_{i}")
-            roll_no = st.text_input("Roll Number", key=f"roll_{i}")
-            pdf_file = st.file_uploader(
-                "Upload Answer PDF",
-                type=["pdf"],
-                key=f"pdf_{i}",
-                accept_multiple_files=False  # Single PDF per student
-            )
-            if name and roll_no and pdf_file:
-                st.session_state.students[i] = {
-                    "name": name,
-                    "roll_no": roll_no,
-                    "pdf_file": pdf_file
-                }
-    
-    if st.button("Grade All Answers"):
-        st.session_state.stage = "results"
-
-# Results Display
-if st.session_state.get("stage") == "results":
-    st.header("📊 Grading Results")
-    progress_text = st.empty()
-    summary_data = []
-    detailed_data = []
-    api_key = "K85286034988957"  # Replace with your actual API key
-    
-    progress_bar = st.progress(0)
-    total_students = len([s for s in st.session_state.students if "pdf_file" in s and s["pdf_file"]])
-    processed_count = 0
-
-    with st.spinner("Extracting and grading answers..."):
-        for i, student in enumerate(st.session_state.students):
-            if "pdf_file" not in student or not student["pdf_file"]:
-                continue
-            progress_text.text(f"Processing {student.get('name', 'Student ' + str(i+1))} ({i+1} of {total_students})...")
-            try:
-                print("here")
-                scores = main_st(student["pdf_file"], answer_key_file, api_key)
-                total = sum(scores.values())
-                max_marks = len(scores) * 10
-                percentage = (total / max_marks) * 100 if max_marks > 0 else 0
-                print("here")
-                student_record = {
-                    "Roll No": student.get("roll_no", "N/A"),
-                    "Name": student.get("name", "N/A"),
-                    **scores,
-                    "Total": total,
-                    "Percentage": percentage,
-                    "max_marks" : max_marks
-                }
-                summary_data.append({
-                    "Roll No": student_record["Roll No"],
-                    "Name": student_record["Name"],
-                    "Percentage": percentage  # Float
-                })
-                detailed_data.append(student_record)
-                
-                processed_count += 1
-                progress_bar.progress(int((processed_count / total_students) * 100) if total_students > 0 else 100)
-            
-            except Exception as e:
-                st.error(f"Error processing {student.get('name', 'Unknown')}: {str(e)}")
-    
-    progress_text.text("Grading complete!")
-    progress_bar.progress(100)
-    
-    if summary_data:
-        st.subheader("Overall Results")
-        summary_df = pd.DataFrame(summary_data)
-        st.dataframe(
-            summary_df.style.format({"Percentage": "{:.2f}%"}),
-            use_container_width=True
+    with st.sidebar:
+        st.header("Settings")
+        ocr_api_key = st.text_input(
+            "OCR.Space API Key (for PDF tab)",
+            value=os.environ.get("OCR_SPACE_API_KEY", ""),
+            type="password",
+            help="Read from OCR_SPACE_API_KEY env var if set. Never hardcoded.",
         )
-        
-        with st.expander("View Detailed Results", expanded=False):
-            detailed_df = pd.DataFrame(detailed_data)
-            # Dynamically order columns
-            base_columns = ["Roll No", "Name"]
-            question_columns = [col for col in detailed_df.columns if col.startswith('a')]
-            other_columns = ["Total", "Percentage"]
-            existing_columns = [col for col in base_columns + question_columns + other_columns if col in detailed_df.columns]
-            
-            st.dataframe(
-                detailed_df[existing_columns].style.format({"Percentage": "{:.2f}%"}),
-                use_container_width=True
-            )
-            # Download button for detailed results
-            csv = detailed_df.to_csv(index=False)
-            st.download_button(
-                label="📥 Download Detailed Results",
-                data=csv,
-                file_name="grading_results.csv",
-                mime="text/csv"
-            )
-    else:
-        st.warning("⚠️ No student data available for display")
-    
-    if st.button("Start New Grading Session"):
-        st.session_state.clear()
-        st.rerun()
+        use_semantic = st.toggle(
+            "Use SentenceTransformer (if installed)",
+            value=False,
+            help="Falls back automatically to offline lexical cosine similarity if unavailable.",
+        )
+        st.divider()
+        st.download_button(
+            "Download Sample Answer Key (JSON)",
+            data=json.dumps(SAMPLE_ANSWER_KEY, indent=2).encode("utf-8"),
+            file_name="sample_answer_key.json",
+            mime="application/json",
+            use_container_width=True,
+        )
 
-full_instructions()
+    tab_demo, tab_pdf = st.tabs(["Offline Demo & Text Grading", "Batch PDF Grading (OCR)"])
 
-    
-# Add a footer
-st.markdown("---")
-st.markdown("Built with ❤️ by Tech Creators | Powered by Streamlit")
+    with tab_demo:
+        st.subheader("Grade Text Answers (Works 100% Offline)")
+        col_a, col_b = st.columns(2)
+        student_name = col_a.text_input("Student Name", value="Demo Student")
+        roll_no = col_b.text_input("Roll Number", value="101")
+
+        key_raw = st.text_area(
+            "Answer Key JSON",
+            value=json.dumps(SAMPLE_ANSWER_KEY, indent=2),
+            height=190,
+        )
+        student_text = st.text_area(
+            "Student Answer Sheet Text",
+            value=SAMPLE_STUDENT_TEXT,
+            height=140,
+        )
+
+        if st.button("Grade Text Submission", type="primary"):
+            try:
+                answer_key = json.loads(key_raw)
+                if not isinstance(answer_key, dict) or not answer_key:
+                    st.error("Answer key must be a non-empty JSON object.")
+                    return
+            except json.JSONDecodeError as exc:
+                st.error(f"Invalid answer key JSON: {exc}")
+                return
+
+            details, mode = grade_text_answers(
+                student_text,
+                answer_key,
+                use_semantic_model=use_semantic,
+            )
+            _render_report(details, mode, student_name.strip() or "Student", roll_no.strip() or "0")
+
+    with tab_pdf:
+        st.subheader("Grade Scanned PDF Answer Sheet via OCR.Space")
+        key_file = st.file_uploader("Upload Answer Key (JSON)", type=["json"])
+        pdf_file = st.file_uploader("Upload Student Answer Sheet (PDF)", type=["pdf"])
+        p_name = st.text_input("Student Name (PDF)", value="Student")
+        p_roll = st.text_input("Roll Number (PDF)", value="1")
+
+        if st.button("Run OCR & Grade PDF"):
+            if not key_file or not pdf_file:
+                st.error("Please upload both an answer key JSON and a student PDF.")
+            elif not ocr_api_key.strip():
+                st.error("Please provide an OCR.Space API key in the sidebar or env var.")
+            else:
+                try:
+                    key_file.seek(0)
+                    key_data = json.load(key_file)
+                    scores = main_st(
+                        pdf_file,
+                        key_file,
+                        api_key=ocr_api_key.strip(),
+                        use_semantic_model=use_semantic,
+                    )
+                    total = sum(scores.values())
+                    max_m = calculate_max_marks(key_data)
+                    st.success(f"{p_name} ({p_roll}) scored **{total} / {max_m}**")
+                    st.json(scores)
+                except Exception as exc:
+                    st.error(f"PDF grading failed: {exc}")
+
+
+if __name__ == "__main__":
+    main()

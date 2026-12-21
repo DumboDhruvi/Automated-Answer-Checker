@@ -1,0 +1,18 @@
+[project]
+name = "automated-answer-checker"
+version = "1.0.0"
+description = "Automated exam answer evaluation with offline lexical fallback, optional SentenceTransformers, and OCR.Space PDF extraction"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
