@@ -1,79 +1,107 @@
-from sentence_transformers import SentenceTransformer, util
+"""Answer grading engine with optional SentenceTransformer and offline lexical fallback."""
+
+from __future__ import annotations
+
 import math
+import re
+from collections import Counter
+from typing import Any
+
+TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
+
+
+def lexical_cosine_similarity(text_a: str, text_b: str) -> float:
+    """Compute normalized token cosine similarity in [0.0, 1.0] using pure stdlib."""
+    tokens_a = TOKEN_PATTERN.findall(text_a.lower())
+    tokens_b = TOKEN_PATTERN.findall(text_b.lower())
+    if not tokens_a or not tokens_b:
+        return 0.0
+
+    counts_a = Counter(tokens_a)
+    counts_b = Counter(tokens_b)
+    shared = set(counts_a) & set(counts_b)
+    dot = sum(counts_a[tok] * counts_b[tok] for tok in shared)
+    norm_a = math.sqrt(sum(v * v for v in counts_a.values()))
+    norm_b = math.sqrt(sum(v * v for v in counts_b.values()))
+    if norm_a == 0.0 or norm_b == 0.0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (norm_a * norm_b)))
+
+
+def calculate_max_marks(answer_key_json: dict[str, dict[str, Any]]) -> int:
+    """Sum total maximum marks across all questions defined in the answer key."""
+    return int(sum(float(item.get("Max Marks", 0)) for item in answer_key_json.values()))
+
 
 class Grader:
-    """
-    A class to grade textual answers based on their semantic similarity to correct answers 
-    using a pre-trained language model.
-    """
+    """Grade textual answers against an answer key using semantic or lexical similarity."""
 
-    def __init__(self):
-        """
-        Initializes the Grader with a pre-trained SentenceTransformer model for generating text embeddings.
-        """
-        # Load a lightweight, pre-trained model "all-MiniLM-L6-v2" to convert text into numerical embeddings
-        self.model = SentenceTransformer("all-MiniLM-L6-v2")
+    def __init__(
+        self,
+        *,
+        use_semantic_model: bool = True,
+        model_name: str = "all-MiniLM-L6-v2",
+        min_similarity: float = 0.1,
+    ) -> None:
+        self.model_name = model_name
+        self.min_similarity = min_similarity
+        self.model: Any = None
+        self._util: Any = None
+        self.mode = "offline-lexical"
 
-    def generate_embeddings(self, text: str):
-        """
-        Converts a given text into a numerical embedding (vector representation) using the model.
+        if use_semantic_model:
+            try:
+                from sentence_transformers import (  # type: ignore[import-not-found]
+                    SentenceTransformer,
+                    util,
+                )
 
-        Args:
-            text (str): The text to be converted into an embedding.
+                self.model = SentenceTransformer(model_name)
+                self._util = util
+                self.mode = f"semantic:{model_name}"
+            except Exception:
+                self.model = None
+                self._util = None
+                self.mode = "offline-lexical"
 
-        Returns:
-            tensor: A PyTorch tensor representing the embedding of the text.
-        """
-        # Encode the text into an embedding using the pre-trained model and return it as a tensor
-        return self.model.encode(text, convert_to_tensor=True)
+    def find_similarity(self, student_answer: str, correct_answer: str) -> float:
+        """Compute similarity in [0.0, 1.0] between student and reference answers."""
+        if self.model is not None and self._util is not None:
+            emb_a = self.model.encode(student_answer, convert_to_tensor=True)
+            emb_b = self.model.encode(correct_answer, convert_to_tensor=True)
+            return float(max(0.0, min(1.0, self._util.pytorch_cos_sim(emb_a, emb_b).item())))
+        return lexical_cosine_similarity(student_answer, correct_answer)
 
-    def find_similarity(self, answer_text, answer_key) -> float:
-        """
-        Calculates the cosine similarity between two embeddings to measure their semantic similarity.
+    def grade_answer_detailed(
+        self,
+        input_json: dict[str, str],
+        answer_key_json: dict[str, dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        """Grade answers and return per-question score, max marks, and similarity."""
+        details: dict[str, dict[str, Any]] = {}
+        for key, spec in answer_key_json.items():
+            student_answer = input_json.get(key, "").strip()
+            correct_answer = str(spec.get("answer", ""))
+            max_marks = float(spec.get("Max Marks", 0))
 
-        Args:
-            answer_text (tensor): Embedding of the student's answer.
-            answer_key (tensor): Embedding of the correct answer.
+            similarity = self.find_similarity(student_answer, correct_answer)
+            score = math.ceil(max_marks * similarity) if similarity > self.min_similarity else 0
+            score = min(score, int(max_marks))
 
-        Returns:
-            float: A similarity score between 0 and 1, where 1 means identical meaning.
-        """
-        # Compute cosine similarity between the embeddings and extract the scalar value
-        return util.pytorch_cos_sim(answer_text, answer_key).item()
+            details[key] = {
+                "score": score,
+                "max_marks": int(max_marks),
+                "similarity": round(similarity, 4),
+                "student_answer": student_answer,
+                "expected_answer": correct_answer,
+            }
+        return details
 
-    def grade_answer(self, input_json: dict, answer_key_json: dict) -> dict:
-        """
-        Grades the student's answers by comparing them to the answer key and assigns scores based on similarity.
-
-        Args:
-            input_json (dict): A dictionary of student answers where keys are question identifiers and values are the answer texts.
-            answer_key_json (dict): A dictionary of correct answers with max marks, where keys are question identifiers and values are dictionaries containing "answer" and "Max Marks".
-
-        Returns:
-            dict: A dictionary with scores for each answer.
-        """
-        score_dict = {}  # Dictionary to store the calculated scores
-        for key, value in input_json.items():
-            if key in answer_key_json:  # Ensure the question exists in the answer key
-                # Extract student's answer (value is the answer text directly)
-                student_answer = value
-                # Extract the correct answer using the correct key "answer"
-                correct_answer = answer_key_json[key]["answer"]
-                
-                # Generate embeddings for both answers
-                answer_text_embedding = self.generate_embeddings(student_answer)
-                answer_key_embedding = self.generate_embeddings(correct_answer)
-                
-                # Calculate similarity
-                semantic_score = self.find_similarity(answer_text_embedding, answer_key_embedding)
-                
-                # Get the maximum possible marks for this question
-                max_marks = answer_key_json[key]["Max Marks"]
-                
-                # If similarity is very low, assign 0 marks instead of rounding up
-                score = math.ceil(max_marks * semantic_score) if semantic_score > 0.1 else 0
-                
-                # Store the score
-                score_dict[key] = score
-
-        return score_dict
+    def grade_answer(
+        self,
+        input_json: dict[str, str],
+        answer_key_json: dict[str, dict[str, Any]],
+    ) -> dict[str, int]:
+        """Backward-compatible wrapper returning ``{question_key: score}``."""
+        detailed = self.grade_answer_detailed(input_json, answer_key_json)
+        return {key: int(item["score"]) for key, item in detailed.items()}
